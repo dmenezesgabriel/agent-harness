@@ -1,0 +1,74 @@
+[
+  {
+    "id": "slice-next-session",
+    "split": "train",
+    "expect": ["slice-session"],
+    "query": "Start a fresh session on this repo: check docs/backlog.md, find the next unchecked task of the current slice, and outline the step we should do."
+  },
+  {
+    "id": "slice-write-prd",
+    "split": "train",
+    "expect": ["slice-session"],
+    "query": "We're picking up the next vertical slice from docs/backlog.md and it doesn't have a PRD yet — help me draft the slice PRD and verify it before coding."
+  },
+  {
+    "id": "drift-audit-docs",
+    "split": "train",
+    "expect": ["find-doc-drift"],
+    "query": "Audit docs/ in this repo — check whether any MADR ADRs, arc42 sections, backlog pointers, or active slice PRDs have drifted or leaked reference paths."
+  },
+  {
+    "id": "drift-precommit-check",
+    "split": "train",
+    "expect": ["find-doc-drift"],
+    "query": "Before I commit these doc updates, check that no shipped slice left a dangling PRD on disk and that every ADR in docs/adr/ has valid metadata and links."
+  },
+  {
+    "id": "doc-neg-madr-explain",
+    "split": "train",
+    "expect": [],
+    "query": "What is the difference between MADR and Nygard ADR formats?"
+  },
+  {
+    "id": "doc-neg-readme-typo",
+    "split": "train",
+    "expect": [],
+    "query": "Fix the typo in README.md ('intall' -> 'install') and wrap the command in a bash code block."
+  },
+  {
+    "id": "slice-ship-close",
+    "split": "validation",
+    "expect": ["slice-session"],
+    "query": "All tasks in docs/slices/SL-002-export.md are finished and the demo passed. Walk me through closing out and shipping this slice."
+  },
+  {
+    "id": "slice-orient-backlog",
+    "split": "validation",
+    "expect": ["slice-session"],
+    "query": "I'm opening a clean session here with no context from yesterday. Orient from docs/backlog.md and tell me which slice task is up next."
+  },
+  {
+    "id": "drift-check-prd-refs",
+    "split": "validation",
+    "expect": ["find-doc-drift"],
+    "query": "Check docs/slices/SL-002-export.md to make sure none of its cited research_repo paths are stale and no template placeholders were left behind."
+  },
+  {
+    "id": "drift-adr-hygiene",
+    "split": "validation",
+    "expect": ["find-doc-drift"],
+    "query": "Scan docs/adr/ and docs/architecture.md for duplicate ADR numbers, broken superseded-by links, or ephemeral citations."
+  },
+  {
+    "id": "doc-neg-arc42-explain",
+    "split": "validation",
+    "expect": [],
+    "query": "Briefly summarize what goes into section 6 (Runtime view) of an arc42 document."
+  },
+  {
+    "id": "doc-neg-markdown-table",
+    "split": "validation",
+    "expect": [],
+    "query": "Format these CLI flags as a Markdown table: --port, --host, --verbose."
+  }
+]

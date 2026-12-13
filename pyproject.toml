@@ -102,6 +102,7 @@ name = "cz_conventional_commits"
 
 [tool.deptry]
 known_first_party = [
+    "find_doc_drift",
     "find_feature_envy",
     "find_nested_branches",
     "find_pass_through",
@@ -111,6 +112,7 @@ known_first_party = [
     "outcome_checks",
     "run_outcomes",
     "run_triggers",
+    "slice_orient",
 ]
 
 # Tool deps are invoked as CLIs, not imported — DEP002 (unused) is expected.
