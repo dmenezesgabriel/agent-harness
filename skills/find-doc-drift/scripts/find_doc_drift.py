@@ -11,12 +11,15 @@ Stdlib only (Python 3.11+). Reads files and optional read-only git metadata; nev
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
 import shutil
 import subprocess  # nosec B404
 import sys
+import tarfile
+import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -64,6 +67,7 @@ class RepoLayout:
     architecture: Path | None
     architecture_dir: Path | None
     research_dirs: tuple[Path, ...]
+    research_root: Path | None = None
     exempt_ship_prefixes: tuple[str, ...] = _EXEMPT_SHIP_DEFAULT
 
 
@@ -118,9 +122,10 @@ def _configured_list(cfg: dict[str, object], key: str, default: tuple[str, ...])
     return tuple(strings) if len(strings) == len(items) else default
 
 
-def discover_layout(root: Path) -> RepoLayout:
+def discover_layout(root: Path, *, research_root: Path | None = None) -> RepoLayout:
     """Auto-discover doc framework paths under `root`, honoring `.agent-harness.json` overrides."""
     cfg = _load_config(root)
+    ref_base = research_root or root
     backlog = _configured_path(root, cfg, "backlog") or _first_existing(
         root, ("docs/backlog.md", "maintainer/backlog.md"), expect_dir=False,
     )
@@ -137,7 +142,7 @@ def discover_layout(root: Path) -> RepoLayout:
     if architecture is not None and (architecture.parent / "architecture").is_dir():
         arch_dir = architecture.parent / "architecture"
     research_names = _configured_list(cfg, "research_dirs", ("research_repo", "research_repos"))
-    research_dirs = tuple(root / name for name in research_names if (root / name).is_dir())
+    research_dirs = tuple(ref_base / name for name in research_names if (ref_base / name).is_dir())
     exempt = _configured_list(cfg, "exempt_ship_prefixes", _EXEMPT_SHIP_DEFAULT)
     return RepoLayout(
         root=root,
@@ -147,6 +152,7 @@ def discover_layout(root: Path) -> RepoLayout:
         architecture=architecture,
         architecture_dir=arch_dir,
         research_dirs=research_dirs,
+        research_root=ref_base,
         exempt_ship_prefixes=exempt,
     )
 
@@ -757,7 +763,7 @@ def _check_prd_lines(layout: RepoLayout, rel_path: str, lines: Sequence[str]) ->
                 fix="Replace placeholder text with verified details before coding",
             ))
         if layout.research_dirs:
-            findings.extend(_check_line_ref_paths(layout.root, rel_path, line_no, line))
+            findings.extend(_check_line_ref_paths(layout.research_root or layout.root, rel_path, line_no, line))
     return findings
 
 
@@ -813,15 +819,87 @@ def check_prds(layout: RepoLayout, backlog_rows: Sequence[BacklogRow]) -> list[F
     return findings
 
 
+def _git_archive_bytes(root: Path, rev: str, pathspecs: Sequence[str]) -> bytes:
+    git_bin = shutil.which("git")
+    if git_bin is None:
+        raise ValueError("git is not installed on PATH; --rev requires git")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    completed = subprocess.run(  # noqa: S603  # nosec B603
+        [git_bin, "-C", str(root), "archive", "--format=tar", rev, "--", *pathspecs],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        err = completed.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"git archive {rev!r} failed: {err}")
+    return completed.stdout
+
+
+def _configured_top_dirs(cfg_raw: str | None, top_entries: set[str]) -> set[str]:
+    if cfg_raw is None:
+        return set()
+    parsed: object = json.loads(cfg_raw)
+    if not isinstance(parsed, dict):
+        return set()
+    docs_obj = cast(dict[object, object], parsed).get("docs", {})
+    if not isinstance(docs_obj, dict):
+        return set()
+    dirs: set[str] = set()
+    for val in cast(dict[object, object], docs_obj).values():
+        if isinstance(val, str) and val.strip():
+            top_seg = val.strip().split("/", 1)[0]
+            if top_seg in top_entries:
+                dirs.add(top_seg)
+    return dirs
+
+
+def _rev_archive_pathspecs(root: Path, rev: str) -> list[str]:
+    tree_listing = _git_output(root, "ls-tree", "--name-only", rev)
+    if tree_listing is None:
+        raise ValueError(f"{root}: unknown git revision {rev!r}")
+    top_entries = set(tree_listing.splitlines())
+    wanted: set[str] = top_entries & {"docs", "maintainer", ".agent-harness.json"}
+    cfg_raw = _git_output(root, "show", f"{rev}:.agent-harness.json") if ".agent-harness.json" in top_entries else None
+    wanted.update(_configured_top_dirs(cfg_raw, top_entries))
+    if not wanted:
+        raise FileNotFoundError(f"{root}@{rev}: no docs/ or maintainer/ tree found")
+    return sorted(wanted)
+
+
+def _extract_tar_safely(tar_bytes: bytes, dest: Path) -> None:
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as archive:
+        archive.extractall(dest, filter="data")  # noqa: S202  # nosec B202
+
+
 def run_audit(
     root: Path,
     *,
     scope: str = "all",
     max_row_bytes: int = 2000,
     git_staged: bool = False,
+    rev: str | None = None,
 ) -> list[Finding]:
-    """Run selected deterministic doc-framework checks against `root`."""
-    layout = discover_layout(root)
+    """Run selected deterministic doc-framework checks against `root` (or committed `rev`)."""
+    if rev is not None:
+        pathspecs = _rev_archive_pathspecs(root, rev)
+        tar_bytes = _git_archive_bytes(root, rev, pathspecs)
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = Path(tmp)
+            _extract_tar_safely(tar_bytes, snap)
+            return _run_audit_on_tree(snap, research_root=root, scope=scope, max_row_bytes=max_row_bytes, git_staged=False)
+    return _run_audit_on_tree(root, research_root=root, scope=scope, max_row_bytes=max_row_bytes, git_staged=git_staged)
+
+
+def _run_audit_on_tree(
+    root: Path,
+    *,
+    research_root: Path,
+    scope: str,
+    max_row_bytes: int,
+    git_staged: bool,
+) -> list[Finding]:
+    layout = discover_layout(root, research_root=research_root)
     if not any((layout.backlog, layout.adr_dir, layout.prd_dir, layout.architecture)):
         raise FileNotFoundError(
             f"{root}: no backlog.md, adr/, slices/prd/, or architecture.md found under docs/ or maintainer/",
@@ -869,6 +947,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Also verify newly staged shipped rows have PRD history in git",
     )
+    parser.add_argument(
+        "--rev",
+        default=None,
+        help="Audit a committed git revision via lock-free git archive instead of the live working tree",
+    )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Append a trailing JSON summary line when findings are emitted (useful when callers truncate stdout)",
+    )
     return parser.parse_args(argv)
 
 
@@ -884,6 +972,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             scope=args.scope,
             max_row_bytes=args.max_row_bytes,
             git_staged=args.git_staged,
+            rev=args.rev,
         )
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -893,6 +982,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     emitted = [f for f in findings if _SEVERITY_RANK[f.severity] >= floor]
     for finding in emitted:
         print(json.dumps(asdict(finding)))
+    if emitted and args.summary:
+        summary: dict[str, object] = {
+            "summary": True,
+            "errors": sum(1 for f in emitted if f.severity == "error"),
+            "warnings": sum(1 for f in emitted if f.severity == "warning"),
+        }
+        if args.rev:
+            summary["rev"] = args.rev
+        print(json.dumps(summary))
     return 1 if emitted else 0
 
 

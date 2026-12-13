@@ -286,6 +286,43 @@ class WhenInvokingCli(unittest.TestCase):
             self.assertEqual(rc_err, 0)
             self.assertEqual(out_err.getvalue(), "")
 
+    def test_rev_audits_committed_snapshot_without_working_tree_race(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_clean_repo(root)
+            git_bin = shutil.which("git")
+            assert git_bin is not None
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"})
+            subprocess.run([git_bin, "-C", str(root), "init", "-q"], env=env, check=True)  # noqa: S603  # nosec B603
+            subprocess.run([git_bin, "-C", str(root), "add", "."], env=env, check=True)  # noqa: S603  # nosec B603
+            subprocess.run([git_bin, "-C", str(root), "commit", "-q", "-m", "clean"], env=env, check=True)  # noqa: S603  # nosec B603
+
+            # Dirty the live working tree with an ADR leak; --rev HEAD must stay clean.
+            _write(
+                root,
+                "docs/adr/0003-dirty-wip.md",
+                "# ADR-0003 — WIP\n\nStatus: accepted\nDate: 2026-01-03\n\n"
+                "## Context\nSee `research_repos/foo/bar.ts`.\n\n## Decision\nx\n\n## Consequences\ny\n",
+            )
+            self.assertEqual(run_audit(root, rev="HEAD"), [])
+
+            # Once committed, --rev HEAD --summary reports the leak and trailing summary line.
+            subprocess.run([git_bin, "-C", str(root), "add", "."], env=env, check=True)  # noqa: S603  # nosec B603
+            subprocess.run([git_bin, "-C", str(root), "commit", "-q", "-m", "leak"], env=env, check=True)  # noqa: S603  # nosec B603
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = main([str(root), "--rev", "HEAD", "--min-severity", "error", "--summary"])
+            self.assertEqual(rc, 1)
+            lines = [json.loads(line) for line in out.getvalue().splitlines()]
+            self.assertEqual(lines[0]["code"], "adr.ephemeral_reference")
+            self.assertEqual(lines[-1], {"summary": True, "errors": 1, "warnings": 0, "rev": "HEAD"})
+
+            # Unknown revision exits 2.
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(main([str(root), "--rev", "nonexistent-ref"]), 2)
+
     def test_bad_path_or_non_framework_repo_exits_two(self) -> None:
         err = io.StringIO()
         with contextlib.redirect_stderr(err):

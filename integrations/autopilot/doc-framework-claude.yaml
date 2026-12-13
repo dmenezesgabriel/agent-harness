@@ -1,0 +1,22 @@
+# Base autopilot overlay for repositories that vendor agent-harness skills under .claude/skills/.
+# Opt in from a repository's autopilot.yaml via:
+#   extends: ~/Documents/repos/agent-harness/integrations/autopilot/doc-framework-claude.yaml
+version: 1
+rules_files:
+  - doc-framework-claude-rules.md
+on:
+  iteration_done:
+    - name: doc-drift-check
+      do:
+        - check:
+            command:
+              - /usr/bin/python3
+              - -I
+              - .claude/skills/find-doc-drift/scripts/find_doc_drift.py
+              - "."
+              - "--rev"
+              - "{{head}}"
+              - "--min-severity"
+              - "error"
+              - "--summary"
+            timeout_seconds: 30
