@@ -4,19 +4,18 @@
 version: 1
 rules_files:
   - doc-framework-claude-rules.md
-on:
-  iteration_done:
+finish:
+  max_retries: 2
+  checks:
     - name: doc-drift-check
-      do:
-        - check:
-            command:
-              - /usr/bin/python3
-              - -I
-              - .claude/skills/find-doc-drift/scripts/find_doc_drift.py
-              - "."
-              - "--rev"
-              - "{{head}}"
-              - "--min-severity"
-              - "error"
-              - "--summary"
-            timeout_seconds: 30
+      command:
+        - /usr/bin/python3
+        - -I
+        - .claude/skills/find-doc-drift/scripts/find_doc_drift.py
+        - "."
+        - "--rev"
+        - "{{head}}"
+        - "--min-severity"
+        - "error"
+        - "--summary"
+      timeout_seconds: 30

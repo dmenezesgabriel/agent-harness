@@ -50,7 +50,7 @@ Run both deterministic sibling checks before finishing:
 To enforce these invariants automatically on every commit, PR, and autopilot iteration, copy or extend the templates in `agent-harness`:
 - Local pre-commit: `integrations/pre-commit/doc-framework-hook.yaml` (`find_doc_drift.py . --min-severity error --git-staged`)
 - GitHub Actions CI: `integrations/github-actions/doc-framework.yml` (`find_doc_drift.py . --min-severity error --summary`)
-- Autopilot: `integrations/autopilot/doc-framework.yaml` (`extends:` overlay adding `slice_orient.py` rule + `on.iteration_done` `--rev {{head}}` check)
+- Autopilot: `integrations/autopilot/doc-framework.yaml` (`extends:` overlay adding `slice_orient.py` rule + pre-finish `finish.checks` `--rev {{head}}` check)
 
 From here, execute every slice task through [slice-session](../slice-session/SKILL.md).
 
