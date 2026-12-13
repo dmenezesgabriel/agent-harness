@@ -20,6 +20,7 @@ import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
+import tokenize
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -37,6 +38,16 @@ _EPHEMERAL_REF = re.compile(
     r"(?<![\w.-])(?:research_repos?/[A-Za-z0-9_.-]+/[^\s`)\"']*|"
     r"evidence/[A-Za-z0-9][^\s`)/]*)",
 )
+_CODE_EPHEMERAL_REF = re.compile(
+    r"(?<![\w.-])(?:research_repos?/[A-Za-z0-9_.-]+/[^\s`)\"']*|"
+    r"evidence/[A-Za-z0-9][^\s`)/]*|"
+    r"(?:docs|maintainer)/(?:slices|prd)/[A-Z]+-\d+[^\s`)\"']*)",
+)
+_C_LINE_COMMENT = re.compile(r"(?:^|\s)(?<!:)//(.*)$")
+_C_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CODE_SKIP_DIRS = frozenset({"node_modules", "dist", "build", "target", "out", "vendor", "coverage", "__pycache__", "mutants"})
+_C_FAMILY_SUFFIXES = frozenset({".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".kt", ".kts", ".java", ".rs", ".go"})
+_DEFAULT_CODE_DIRS = ("src", "app/src", "lib")
 _BACKTICK_RESEARCH_PATH = re.compile(r"`(research_repos?/[A-Za-z0-9_.-]+/[^`\s]+)`")
 _MD_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 _HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
@@ -67,6 +78,7 @@ class RepoLayout:
     architecture: Path | None
     architecture_dir: Path | None
     research_dirs: tuple[Path, ...]
+    code_dirs: tuple[Path, ...] = ()
     research_root: Path | None = None
     exempt_ship_prefixes: tuple[str, ...] = _EXEMPT_SHIP_DEFAULT
 
@@ -143,6 +155,8 @@ def discover_layout(root: Path, *, research_root: Path | None = None) -> RepoLay
         arch_dir = architecture.parent / "architecture"
     research_names = _configured_list(cfg, "research_dirs", ("research_repo", "research_repos"))
     research_dirs = tuple(ref_base / name for name in research_names if (ref_base / name).is_dir())
+    code_names = _configured_list(cfg, "code_dirs", _DEFAULT_CODE_DIRS)
+    code_dirs = tuple(root / name for name in code_names if (root / name).is_dir())
     exempt = _configured_list(cfg, "exempt_ship_prefixes", _EXEMPT_SHIP_DEFAULT)
     return RepoLayout(
         root=root,
@@ -152,6 +166,7 @@ def discover_layout(root: Path, *, research_root: Path | None = None) -> RepoLay
         architecture=architecture,
         architecture_dir=arch_dir,
         research_dirs=research_dirs,
+        code_dirs=code_dirs,
         research_root=ref_base,
         exempt_ship_prefixes=exempt,
     )
@@ -384,6 +399,7 @@ def check_backlog(
         _check_next_markers(backlog_rel, rows)
         + _check_dangling_prds(layout, rows)
         + _check_oversized_rows(backlog_rel, rows, max_row_bytes)
+        + _check_relative_md_links(layout.backlog, backlog_rel, "docs.broken_link")
     )
     if git_staged:
         findings.extend(_check_staged_ship_history(layout))
@@ -540,6 +556,7 @@ def _check_single_adr(
     findings.extend(_check_adr_sections(rel_path, lines))
     if num != "0001":
         findings.extend(_scan_ephemeral_refs(text, rel_path, "adr.ephemeral_reference"))
+    findings.extend(_check_relative_md_links(adr_file, rel_path, "docs.broken_link"))
     return findings
 
 
@@ -644,28 +661,47 @@ def _extract_arc42_sections(text: str) -> set[int]:
     return sections
 
 
-def _broken_links_in_line(entry: Path, entry_rel: str, line_no: int, line: str) -> list[Finding]:
+def _broken_links_in_line(
+    doc_file: Path,
+    doc_rel: str,
+    line_no: int,
+    line: str,
+    code: str,
+    *,
+    md_only: bool,
+) -> list[Finding]:
     findings: list[Finding] = []
     for target in _MD_LINK.findall(line):
-        if target.startswith(("http://", "https://", "mailto:", "#")):
+        if target.startswith(("http://", "https://", "mailto:", "#")) or _is_placeholder_ref(target):
             continue
         target_file = target.split("#", 1)[0]
-        if target_file and not (entry.parent / target_file).resolve().exists():
+        if not target_file:
+            continue
+        if md_only and not target_file.endswith(".md"):
+            continue
+        if not (doc_file.parent / target_file).resolve().exists():
             findings.append(Finding(
-                path=entry_rel,
+                path=doc_rel,
                 line=line_no,
                 severity="error",
-                code="arc42.broken_split_link",
+                code=code,
                 message=f"Broken link target {target!r}",
-                fix="Fix the relative path or create the linked architecture document",
+                fix="Fix the relative path or create the linked document",
             ))
+    return findings
+
+
+def _check_relative_md_links(doc_file: Path, doc_rel: str, code: str) -> list[Finding]:
+    findings: list[Finding] = []
+    for line_no, line in _iter_prose_lines(doc_file.read_text(encoding="utf-8").splitlines()):
+        findings.extend(_broken_links_in_line(doc_file, doc_rel, line_no, line, code, md_only=True))
     return findings
 
 
 def _check_arc42_links(entry: Path, entry_rel: str, entry_text: str) -> list[Finding]:
     findings: list[Finding] = []
-    for line_no, line in enumerate(entry_text.splitlines(), start=1):
-        findings.extend(_broken_links_in_line(entry, entry_rel, line_no, line))
+    for line_no, line in _iter_prose_lines(entry_text.splitlines()):
+        findings.extend(_broken_links_in_line(entry, entry_rel, line_no, line, "arc42.broken_split_link", md_only=False))
     return findings
 
 
@@ -691,8 +727,11 @@ def check_arc42(layout: RepoLayout) -> list[Finding]:
     covered: set[int] = set()
     for doc_file in files_to_scan:
         doc_text = doc_file.read_text(encoding="utf-8")
+        doc_rel = _rel(layout.root, doc_file)
         covered.update(_extract_arc42_sections(doc_text))
-        findings.extend(_scan_ephemeral_refs(doc_text, _rel(layout.root, doc_file), "arc42.ephemeral_reference"))
+        findings.extend(_scan_ephemeral_refs(doc_text, doc_rel, "arc42.ephemeral_reference"))
+        if doc_file != entry:
+            findings.extend(_check_relative_md_links(doc_file, doc_rel, "docs.broken_link"))
 
     core_sections = {1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12}
     missing = sorted(core_sections - covered)
@@ -847,19 +886,97 @@ def _configured_top_dirs(cfg_raw: str | None, top_entries: set[str]) -> set[str]
         return set()
     dirs: set[str] = set()
     for val in cast(dict[object, object], docs_obj).values():
-        if isinstance(val, str) and val.strip():
-            top_seg = val.strip().split("/", 1)[0]
-            if top_seg in top_entries:
-                dirs.add(top_seg)
+        if not isinstance(val, str):
+            continue
+        cleaned = val.strip()
+        top_seg = cleaned.split("/", 1)[0] if cleaned else ""
+        if top_seg in top_entries:
+            dirs.add(top_seg)
     return dirs
 
 
-def _rev_archive_pathspecs(root: Path, rev: str) -> list[str]:
+def _python_comment_spans(text: str, rel_path: str) -> list[tuple[int, str]]:
+    spans: list[tuple[int, str]] = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.COMMENT:
+                spans.append((tok.start[0], tok.string))
+    except tokenize.TokenError as exc:
+        print(f"warning: {rel_path}: tokenize failed ({exc}); partial comments scanned", file=sys.stderr)
+        return spans
+    return spans
+
+
+def _c_family_comment_spans(text: str) -> list[tuple[int, str]]:
+    spans: list[tuple[int, str]] = []
+    for match in _C_BLOCK_COMMENT.finditer(text):
+        start_line = text.count("\n", 0, match.start()) + 1
+        spans.append((start_line, match.group(0)))
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        line_match = _C_LINE_COMMENT.search(line)
+        if line_match:
+            spans.append((line_no, line_match.group(1)))
+    return spans
+
+
+def _comment_ephemeral_findings(rel_path: str, line_no: int, comment: str) -> list[Finding]:
+    return [
+        Finding(
+            path=rel_path,
+            line=line_no,
+            severity="error",
+            code="code.ephemeral_citation",
+            message=f"Code comment cites ephemeral path {match.group(0)!r}",
+            fix="State the fact standalone and cite an ADR, src/ path, or upstream spec instead",
+        )
+        for match in _CODE_EPHEMERAL_REF.finditer(comment)
+        if not _is_placeholder_ref(match.group(0))
+    ]
+
+
+def _scan_code_file(root: Path, src_file: Path) -> list[Finding]:
+    text = src_file.read_text(encoding="utf-8", errors="ignore")
+    rel_path = _rel(root, src_file)
+    spans = _python_comment_spans(text, rel_path) if src_file.suffix == ".py" else _c_family_comment_spans(text)
+    findings: list[Finding] = []
+    for line_no, comment in spans:
+        findings.extend(_comment_ephemeral_findings(rel_path, line_no, comment))
+    return findings
+
+
+def _iter_code_files(code_dir: Path) -> list[Path]:
+    found: list[Path] = []
+    for path in sorted(code_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        if path.suffix != ".py" and path.suffix not in _C_FAMILY_SUFFIXES:
+            continue
+        rel_parts = path.relative_to(code_dir).parts
+        if any(part.startswith(".") or part in _CODE_SKIP_DIRS for part in rel_parts):
+            continue
+        found.append(path)
+    return found
+
+
+def check_code_comments(layout: RepoLayout) -> list[Finding]:
+    """Ensure source comments never cite ephemeral PRDs, evidence runs, or research_repo paths."""
+    findings: list[Finding] = []
+    for code_dir in layout.code_dirs:
+        for src_file in _iter_code_files(code_dir):
+            findings.extend(_scan_code_file(layout.root, src_file))
+    return findings
+
+
+def _rev_archive_pathspecs(root: Path, rev: str, *, scope: str) -> list[str]:
     tree_listing = _git_output(root, "ls-tree", "--name-only", rev)
     if tree_listing is None:
         raise ValueError(f"{root}: unknown git revision {rev!r}")
     top_entries = set(tree_listing.splitlines())
-    wanted: set[str] = top_entries & {"docs", "maintainer", ".agent-harness.json"}
+    base_candidates = {"docs", "maintainer", ".agent-harness.json"}
+    if scope in {"all", "code"}:
+        base_candidates.update({"src", "app", "lib"})
+    root_markdown = {entry for entry in top_entries if entry.endswith(".md")}
+    wanted: set[str] = (top_entries & base_candidates) | root_markdown
     cfg_raw = _git_output(root, "show", f"{rev}:.agent-harness.json") if ".agent-harness.json" in top_entries else None
     wanted.update(_configured_top_dirs(cfg_raw, top_entries))
     if not wanted:
@@ -882,7 +999,7 @@ def run_audit(
 ) -> list[Finding]:
     """Run selected deterministic doc-framework checks against `root` (or committed `rev`)."""
     if rev is not None:
-        pathspecs = _rev_archive_pathspecs(root, rev)
+        pathspecs = _rev_archive_pathspecs(root, rev, scope=scope)
         tar_bytes = _git_archive_bytes(root, rev, pathspecs)
         with tempfile.TemporaryDirectory() as tmp:
             snap = Path(tmp)
@@ -900,9 +1017,9 @@ def _run_audit_on_tree(
     git_staged: bool,
 ) -> list[Finding]:
     layout = discover_layout(root, research_root=research_root)
-    if not any((layout.backlog, layout.adr_dir, layout.prd_dir, layout.architecture)):
+    if not any((layout.backlog, layout.adr_dir, layout.prd_dir, layout.architecture, layout.code_dirs)):
         raise FileNotFoundError(
-            f"{root}: no backlog.md, adr/, slices/prd/, or architecture.md found under docs/ or maintainer/",
+            f"{root}: no backlog.md, adr/, slices/prd/, architecture.md, or code dirs found",
         )
     findings: list[Finding] = []
     backlog_rows: list[BacklogRow] = []
@@ -916,17 +1033,19 @@ def _run_audit_on_tree(
         findings.extend(check_arc42(layout))
     if scope in {"all", "prd"}:
         findings.extend(check_prds(layout, backlog_rows))
+    if scope in {"all", "code"}:
+        findings.extend(check_code_comments(layout))
     return findings
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Audit MADR ADRs, arc42 architecture, backlog lifecycle, and active slice PRDs.",
+        description="Audit MADR ADRs, arc42 architecture, backlog lifecycle, active slice PRDs, and code comments.",
     )
     parser.add_argument("root", nargs="?", default=".", help="Repository root directory (default: .)")
     parser.add_argument(
         "--scope",
-        choices=("all", "backlog", "adr", "arc42", "prd"),
+        choices=("all", "backlog", "adr", "arc42", "prd", "code"),
         default="all",
         help="Check subset to run (default: all)",
     )

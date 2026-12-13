@@ -20,7 +20,7 @@ This returns one JSON object with the discovered layout (`docs/` or `maintainer/
 
 - If `git.dirty` is true, inspect uncommitted work from the interrupted session before starting anything new.
 - Need to scan architectural decisions across many ADRs? Run `python3 -I scripts/slice_orient.py <repo-root> --adr-index --format markdown [--query <term>]` and open only the matching ADR(s).
-- Read the repo's `AGENTS.md` / `CLAUDE.md` for repo-specific build gates, host-resource limits, and test commands.
+- Read repo-specific build gates, host-resource limits, and test commands from `layout.architecture` (§2 Constraints / §10 Quality requirements) and `layout.backlog`. If the repo also has an `AGENTS.md` or `CLAUDE.md`, treat it as optional extra context — never require it.
 
 ## 2. Scope — one task per session
 

@@ -256,6 +256,44 @@ class WhenCheckingArc42AndPrds(unittest.TestCase):
             self.assertEqual(codes.count("prd.missing_reference_path"), 1)
             self.assertEqual(codes.count("prd.unresolved_placeholder"), 2)
 
+    def test_checks_durable_md_links_and_source_code_comments_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _minimal_clean_repo(root)
+            _write(
+                root,
+                "docs/adr/0003-broken-link.md",
+                "# ADR-0003 — Broken link\n\nStatus: accepted\nDate: 2026-01-03\n\n"
+                "## Context\nSee [missing](0999-missing.md) and [ok](0001-record-architecture-decisions.md).\n\n"
+                "## Decision\nDone.\n\n## Consequences\nNone.\n",
+            )
+            _write(
+                root,
+                "src/app.py",
+                'OK_STR = "research_repos/ignored/in-string.py"\n'
+                "# Real leak: research_repos/demo/foo.py and placeholder evidence/<step>/\n"
+                "# Slice leak: docs/slices/SL-002-next-thing.md\n",
+            )
+            _write(
+                root,
+                "src/ui.ts",
+                'const url = "https://example.com/research_repos/not-a-comment";\n'
+                "/* Block leak: evidence/run-42/out.log */\n"
+                "// Line leak: research_repo/other/bar.ts\n",
+            )
+            _write(root, "src/node_modules/pkg/index.js", "// research_repos/ignored/vendor.js\n")
+
+            adr_findings = run_audit(root, scope="adr")
+            self.assertEqual(_codes(adr_findings), ["docs.broken_link"])
+
+            code_findings = run_audit(root, scope="code")
+            self.assertEqual(_codes(code_findings), ["code.ephemeral_citation"] * 4)
+            # Strings and node_modules are ignored; comments in app.py (2) and ui.ts (2) are caught.
+            self.assertEqual(
+                [(f.path, f.line) for f in code_findings],
+                [("src/app.py", 2), ("src/app.py", 3), ("src/ui.ts", 2), ("src/ui.ts", 3)],
+            )
+
 
 class WhenInvokingCli(unittest.TestCase):
     def test_clean_repo_exits_zero_and_errors_filter_works(self) -> None:
@@ -290,6 +328,13 @@ class WhenInvokingCli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _minimal_clean_repo(root)
+            _write(root, "AGENTS.md", "# Rules\n")
+            _write(
+                root,
+                "docs/backlog.md",
+                "# Backlog\n\nSee [AGENTS](../AGENTS.md).\n\n| ID | Capability | State |\n| --- | --- | --- |\n"
+                "| SL-001 | Shipped thing | shipped |\n| SL-002 | Next thing | **open ← next** |\n",
+            )
             git_bin = shutil.which("git")
             assert git_bin is not None
             env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

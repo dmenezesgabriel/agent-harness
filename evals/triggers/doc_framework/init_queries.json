@@ -1,0 +1,38 @@
+[
+  {
+    "id": "init-from-scratch-docs",
+    "split": "train",
+    "expect": ["init-doc-framework"],
+    "query": "We're starting a new project from scratch here. Set up the docs/ folder with MADR ADRs, arc42 architecture, a vertical-slice backlog, and slice PRD template."
+  },
+  {
+    "id": "init-brownfield-maintainer",
+    "split": "train",
+    "expect": ["init-doc-framework"],
+    "query": "This repo already has user docs under docs/. Onboard it into our slice-driven framework by setting up maintainer/ with a backlog, PRD template, and durable ADRs/architecture."
+  },
+  {
+    "id": "init-neg-git-ignore",
+    "split": "train",
+    "expect": [],
+    "query": "Initialize a .gitignore for a Python uv project and add a basic MIT LICENSE file."
+  },
+  {
+    "id": "init-greenfield-bootstrap",
+    "split": "validation",
+    "expect": ["init-doc-framework"],
+    "query": "Bootstrap this empty repository with our documentation framework before we build the first vertical slice."
+  },
+  {
+    "id": "init-adopt-madr-arc42",
+    "split": "validation",
+    "expect": ["init-doc-framework"],
+    "query": "This existing codebase has no architecture docs or backlog yet. Initialize MADR, arc42, and a slice backlog so future sessions can work cleanly from it."
+  },
+  {
+    "id": "init-neg-changelog",
+    "split": "validation",
+    "expect": [],
+    "query": "Create a CHANGELOG.md file in Keep a Changelog format with an initial 0.1.0 entry."
+  }
+]

@@ -1,0 +1,22 @@
+# Drop-in GitHub Actions workflow enforcing MADR + arc42 + vertical-slice doc invariants.
+# Copy to `.github/workflows/doc-framework.yml` in a repository that has installed
+# `find-doc-drift` under `.agents/skills/` (or change the path to `.claude/skills/`).
+name: Doc framework
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  doc-drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check MADR, arc42, backlog, PRD, and code-comment invariants
+        run: python3 -I .agents/skills/find-doc-drift/scripts/find_doc_drift.py . --min-severity error --summary

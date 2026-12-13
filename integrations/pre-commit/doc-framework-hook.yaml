@@ -1,0 +1,13 @@
+# Drop-in local pre-commit hook enforcing the MADR + arc42 + vertical-slice doc framework.
+# Paste under `repos:` in your repository's `.pre-commit-config.yaml` (adjust `.agents/skills/`
+# to `.claude/skills/` if your repository vendors skills there).
+repos:
+  - repo: local
+    hooks:
+      - id: find-doc-drift
+        name: Doc framework invariants (MADR, arc42, backlog, PRD, code comments)
+        entry: python3 -I .agents/skills/find-doc-drift/scripts/find_doc_drift.py . --min-severity error --git-staged
+        language: system
+        pass_filenames: false
+        always_run: false
+        files: '^(docs|maintainer|src|app/src|lib|\.agent-harness\.json)'
