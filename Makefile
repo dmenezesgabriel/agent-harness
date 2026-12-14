@@ -17,7 +17,7 @@ types:
 	@$(UV) pyright
 
 security:
-	@$(UV) bandit -c pyproject.toml -r skills evals
+	@$(UV) bandit -c pyproject.toml -r src skills evals
 
 audit:
 	@$(UV) pip-audit
@@ -35,8 +35,8 @@ deps:
 # Worst block today is C(14); the gate blocks D+ and keeps the average at A.
 # radon reports only B+ blocks (agent-token-efficient); xenon enforces.
 complexity:
-	@$(UV) radon cc skills evals/triggers/run_triggers.py evals/triggers/run_outcomes.py evals/triggers/outcome_checks.py -a -n B -i mutants
-	@$(UV) xenon --max-absolute C --max-modules C --max-average A -e "*/mutants/*" skills evals/triggers/run_triggers.py evals/triggers/run_outcomes.py evals/triggers/outcome_checks.py
+	@$(UV) radon cc src skills evals/triggers/run_triggers.py evals/triggers/run_outcomes.py evals/triggers/outcome_checks.py -a -n B -i mutants
+	@$(UV) xenon --max-absolute C --max-modules C --max-average A -e "*/mutants/*" src skills evals/triggers/run_triggers.py evals/triggers/run_outcomes.py evals/triggers/outcome_checks.py
 
 shell:
 	@$(UV) shellcheck scripts/*.sh .githooks/pre-commit .githooks/commit-msg

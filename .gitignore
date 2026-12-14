@@ -9,3 +9,6 @@ mutants/
 .coverage*
 htmlcov/
 coverage.xml
+dist/
+build/
+*.egg-info/

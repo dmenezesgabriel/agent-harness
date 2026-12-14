@@ -1,8 +1,8 @@
-# Base autopilot overlay for agent-harness doc-framework skills (slice-session + find-doc-drift).
+# Base autopilot overlay for engineering-kit doc-framework tooling (`ekit`).
 # Loosely coupled via autopilot's native `extends:`, `rules_files:`, and pre-finish `finish.checks`.
 #
-# Opt in from a repository's autopilot.yaml (when skills are installed under .agents/skills/):
-#   extends: ~/Documents/repos/agent-harness/integrations/autopilot/doc-framework.yaml
+# Opt in from any repository's autopilot.yaml (independent of where skills are installed):
+#   extends: ~/Documents/repos/engineering-kit/integrations/autopilot/doc-framework.yaml
 version: 1
 rules_files:
   - doc-framework-rules.md
@@ -11,9 +11,8 @@ finish:
   checks:
     - name: doc-drift-check
       command:
-        - /usr/bin/python3
-        - -I
-        - .agents/skills/find-doc-drift/scripts/find_doc_drift.py
+        - ekit
+        - drift
         - "."
         - "--rev"
         - "{{head}}"

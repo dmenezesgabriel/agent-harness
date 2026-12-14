@@ -31,6 +31,11 @@ jobs:
       - run: scripts/install-validator.sh
       - run: make check
       - run: make validate
+      - name: Build wheel and smoke-test ekit CLI
+        run: |
+          uv build --wheel --out-dir dist
+          uv run --no-project --with dist/engineering_kit-*.whl ekit --version
+          uv run --no-project --with dist/engineering_kit-*.whl ekit skills list | grep -q "^find-doc-drift$"
 
   commits:
     name: Conventional Commit messages

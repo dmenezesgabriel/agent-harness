@@ -1,6 +1,6 @@
-# agent-harness
+# engineering-kit
 
-Small, harness-agnostic skill kit. Every skill follows the Agent Skills spec; no harness-specific fields.
+Small, harness-agnostic skill kit and `ekit` Python CLI package. Every skill follows the Agent Skills spec; no harness-specific fields.
 
 ## Source of truth
 

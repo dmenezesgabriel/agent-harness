@@ -1,14 +1,21 @@
-# agent-harness
+# engineering-kit
 
-Small, harness-agnostic skill kit. Every skill follows the [Agent Skills spec](https://github.com/agentskills/agentskills/tree/main/docs) and lives at `skills/<name>/SKILL.md`. Validate all skills with `scripts/validate-skills.sh`.
+Small, harness-agnostic engineering skill kit and deterministic CLI (`ekit`). Every skill follows the [Agent Skills spec](https://github.com/agentskills/agentskills/tree/main/docs) and lives at `skills/<name>/SKILL.md`. Validate all skills with `scripts/validate-skills.sh`.
 
 ## Install and update
 
-Install every skill with the [`skills`](https://www.npmjs.com/package/skills) CLI, into any agent it supports (claude-code, cursor, opencode, devin, ...):
+Install the `ekit` CLI (`init`, `orient`, `adr-index`, `drift`, `check <smell>`, `skills`) with `uv`:
 
 ```bash
-npx skills@latest add dmenezesgabriel/agent-harness --skill '*' -a <agent>   # omit -a to choose; -g for user-level
-npx skills@latest update                                                # pull the latest skills into every install
+uv tool install git+https://github.com/dmenezesgabriel/engineering-kit    # installs `ekit` and `engineering-kit`
+uv tool upgrade engineering-kit                                           # pull the latest CLI + bundled templates
+```
+
+Install every Agent Skill with the [`skills`](https://www.npmjs.com/package/skills) CLI, into any agent it supports (claude-code, cursor, opencode, devin, ...):
+
+```bash
+npx skills@latest add dmenezesgabriel/engineering-kit --skill '*' -a <agent>   # omit -a to choose; -g for user-level
+npx skills@latest update                                                       # pull the latest skills into every install
 ```
 
 Install all skills, not a subset: `engineering-mode` routes to the others through relative links (`../tdd/SKILL.md`). On a small change, invoke `/engineering-mode` explicitly; on one-line requests agents load it on their own in fewer than half of the runs (see "Outcome evals").

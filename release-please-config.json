@@ -4,7 +4,18 @@
     ".": {
       "release-type": "simple",
       "include-component-in-tag": false,
-      "bump-minor-pre-major": true
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "pyproject.toml",
+          "jsonpath": "$.project.version"
+        },
+        {
+          "type": "generic",
+          "path": "src/engineering_kit/__init__.py"
+        }
+      ]
     }
   }
 }

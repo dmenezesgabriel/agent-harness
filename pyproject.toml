@@ -1,12 +1,35 @@
 [project]
-name = "agent-harness-dev"
-version = "0.0.0"
-description = "Dev environment and locked deps for the find-* skill scripts; not a package."
+name = "engineering-kit"
+version = "0.1.0"
+description = "Harness-agnostic engineering skills and deterministic CLI (`ekit`) for MADR/arc42 vertical-slice delivery and code-smell auditing."
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "jinja2==3.1.6",
     "tree-sitter-language-pack==1.22.1",
 ]
+
+[project.scripts]
+ekit = "engineering_kit.cli:main"
+engineering-kit = "engineering_kit.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.25,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+dev-mode-dirs = ["src"]
+only-include = ["src/engineering_kit", "skills"]
+exclude = [
+    "**/__pycache__",
+    "**/mutants",
+    "**/test_*.py",
+    "**/setup.cfg",
+]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+"skills" = "engineering_kit/_bundled/skills"
 
 [dependency-groups]
 dev = [
@@ -27,20 +50,17 @@ dev = [
 ]
 
 [tool.uv]
-package = false
 # Supply-chain guards: nothing released after this date is resolvable, and
-# uv.lock pins every artifact by hash. Update the cutoff deliberately.
+# uv.lock pins every external artifact by hash. Update the cutoff deliberately.
 exclude-newer = "2026-11-01T00:00:00Z"
-# Wheels only — never execute sdist build code during installs.
-no-build = true
 
 [tool.pytest.ini_options]
-testpaths = ["skills", "evals"]
+testpaths = ["src", "skills", "evals"]
 # Terse output for agent consumption: quiet dots, one-line skip reasons, short tracebacks.
-addopts = "-q -ra --tb=short --strict-markers --doctest-modules --ignore-glob=*/fixtures --ignore-glob=*/mutants --cov=skills --cov-report=term-missing"
+addopts = "-q -ra --tb=short --strict-markers --doctest-modules --ignore-glob=*/fixtures --ignore-glob=*/mutants --cov=src --cov=skills --cov-report=term-missing"
 
 [tool.coverage.run]
-source = ["skills"]
+source = ["src", "skills"]
 omit = ["*/test_*.py"]
 branch = true
 
@@ -69,7 +89,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "S"]
 # Floor, not the dev interpreter: targeting the minimum supported version makes
 # pyright flag newer-only APIs as errors.
 pythonVersion = "3.11"
-include = ["skills", "evals"]
+include = ["src", "skills", "evals"]
 exclude = ["**/fixtures", "**/mutants"]
 venvPath = "."
 venv = ".venv"
@@ -83,6 +103,7 @@ skips = ["*/test_*.py"]
 
 [tool.vulture]
 paths = [
+    "src",
     "skills",
     "evals/triggers/run_triggers.py",
     "evals/triggers/test_run_triggers.py",
@@ -103,6 +124,7 @@ name = "cz_conventional_commits"
 
 [tool.deptry]
 known_first_party = [
+    "engineering_kit",
     "find_doc_drift",
     "find_feature_envy",
     "find_nested_branches",
