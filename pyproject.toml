@@ -1,6 +1,6 @@
 [project]
 name = "engineering-kit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Harness-agnostic engineering skills and deterministic CLI (`ekit`) for MADR/arc42 vertical-slice delivery and code-smell auditing."
 readme = "README.md"
 requires-python = ">=3.11"
